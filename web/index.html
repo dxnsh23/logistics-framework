@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Logistics Incident Reconstruction – Demo</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --ink:#1c2330; --muted:#5d6778; --line:#e1e5ec; --accent:#2f5fd0;
+          --good:#1f8a4c; --bad:#c8372d; --warn:#b97a00; --radius:12px; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  header { background:var(--card); border-bottom:1px solid var(--line); padding:18px 24px; }
+  header h1 { margin:0; font-size:21px; }
+  header p { margin:4px 0 0; color:var(--muted); }
+  main { max-width:900px; margin:0 auto; padding:20px 16px 40px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:var(--radius); padding:16px 20px; margin-bottom:14px; }
+  .label { font-size:13px; font-weight:600; color:var(--muted); margin:0 0 8px; }
+  .hint { color:var(--muted); font-size:14px; }
+  label { font-size:13px; color:var(--muted); display:block; margin-bottom:2px; }
+  input, select, textarea, button { font:inherit; font-size:15px; }
+  input[type=text], input[type=number], input[type=datetime-local], select, textarea {
+    width:100%; padding:7px 9px; border:1px solid var(--line); border-radius:8px; background:#fff; color:var(--ink); }
+  input:focus, select:focus, textarea:focus, button:focus-visible, summary:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  button { cursor:pointer; border:1px solid var(--line); background:#fff; border-radius:8px; padding:7px 14px; color:var(--ink); }
+  button:hover { background:#f0f3f9; }
+  button.small { padding:4px 10px; font-size:14px; } button.danger { color:var(--bad); }
+  .pick { display:flex; gap:10px; }
+  .pick select { flex:1; font-size:16px; padding:9px 10px; }
+
+  /* collapsible sections */
+  details.sec { background:var(--card); border:1px solid var(--line); border-radius:var(--radius); margin-bottom:10px; }
+  details.sec > summary { list-style:none; cursor:pointer; padding:14px 20px; display:flex; gap:12px; align-items:baseline; flex-wrap:wrap; }
+  details.sec > summary::-webkit-details-marker { display:none; }
+  details.sec > summary::before { content:"▸"; color:var(--muted); width:12px; transition:transform .15s; }
+  details.sec[open] > summary::before { transform:rotate(90deg); }
+  details.sec > summary .ttl { font-weight:600; }
+  details.sec > summary .sum { color:var(--muted); font-size:14px; }
+  details.sec > summary .sum.ok { color:var(--good); font-weight:600; } details.sec > summary .sum.no { color:var(--bad); font-weight:600; }
+  details.sec > .body { padding:2px 20px 18px; border-top:1px solid var(--line); padding-top:14px; }
+  details.sub { border:1px solid var(--line); border-radius:10px; margin:0 0 8px; background:#fbfcfd; }
+  details.sub > summary { cursor:pointer; padding:9px 12px; display:flex; gap:10px; flex-wrap:wrap; font-size:15px; }
+  details.sub > summary .sum { color:var(--muted); }
+  details.sub > .body { padding:4px 12px 12px; }
+  h3 { font-size:15px; margin:18px 0 8px; } h3:first-child { margin-top:0; }
+
+  /* the answer */
+  .verdict { border-left:6px solid var(--muted); padding:18px 22px; }
+  .verdict.high { border-left-color:var(--good); } .verdict.moderate { border-left-color:var(--warn); }
+  .verdict.low, .verdict.unresolved { border-left-color:var(--bad); }
+  .badge { display:inline-block; padding:3px 12px; border-radius:99px; font-weight:700; font-size:14px; color:#fff; white-space:nowrap; }
+  .badge.high { background:var(--good); } .badge.moderate { background:var(--warn); } .badge.low, .badge.unresolved { background:var(--bad); }
+  .verdict .headline { font-size:21px; line-height:1.4; font-weight:600; margin:10px 0 4px; }
+  .facts { display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:10px; margin-top:14px; }
+  .fact { background:#f6f8fb; border-radius:10px; padding:9px 13px; }
+  .fact .k { font-size:13px; color:var(--muted); } .fact .v { font-weight:600; }
+  .bar { position:fixed; top:0; left:0; right:0; z-index:20; background:var(--card); border-bottom:1px solid var(--line);
+         box-shadow:0 2px 8px rgba(0,0,0,.08); padding:8px 16px; display:flex; gap:12px; align-items:center;
+         transform:translateY(-110%); transition:transform .2s; }
+  .bar.show { transform:none; } .bar .bt { font-size:14px; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+
+  /* editor */
+  .row { display:grid; gap:10px; margin-bottom:10px; } .row > div { min-width:0; }
+  .r-cu { grid-template-columns:1.1fr 1fr 1fr auto; align-items:end; }
+  .r3 { grid-template-columns:repeat(3,1fr); } .r2 { grid-template-columns:repeat(2,1fr); } .r4 { grid-template-columns:repeat(4,1fr); }
+  @media (max-width:700px){ .r-cu,.r3,.r4 { grid-template-columns:1fr 1fr; } .r-cu > div:first-child { grid-column:1 / -1; } .pick { flex-direction:column; } }
+  .slider .top { display:flex; justify-content:space-between; font-size:13px; color:var(--muted); }
+  input[type=range] { width:100%; accent-color:var(--accent); }
+  textarea { font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12px; min-height:180px; }
+
+  /* timeline */
+  .lane { display:grid; grid-template-columns:120px 1fr; align-items:center; margin:3px 0; }
+  .lane .name { font-size:13px; color:var(--muted); padding-right:8px; text-align:right; }
+  .track { position:relative; height:24px; background:#f3f5f9; border-radius:6px; }
+  .seg { position:absolute; top:0; bottom:0; border-right:2px solid #fff; padding:3px 6px; font-size:12px; overflow:hidden; white-space:nowrap; background:#dfe7f7; color:#26365e; }
+  .seg.odd { background:#e9e4f6; color:#3b2a66; } .seg.hit { outline:2px solid var(--ink); outline-offset:-2px; }
+  .band { position:absolute; top:3px; bottom:3px; border-radius:4px; min-width:5px; }
+  .band.i0 { background:#f9e6b2; border:1px solid #e2bd5c; } .band.ir { background:var(--bad); opacity:.9; }
+  .mark { position:absolute; top:50%; width:14px; height:14px; margin:-7px 0 0 -7px; border-radius:50%; border:2px solid #fff; box-shadow:0 0 0 1px rgba(0,0,0,.25); }
+  .mark.no { opacity:.4; background:#fff !important; border:2px dashed #777; box-shadow:none; }
+  .axis { display:grid; grid-template-columns:120px 1fr; } .axis .ticks { display:flex; justify-content:space-between; font-size:12px; color:var(--muted); margin-top:3px; }
+  .legend { font-size:14px; color:var(--muted); margin-top:12px; }
+
+  table { width:100%; border-collapse:collapse; font-size:15px; }
+  th { text-align:left; font-size:13px; color:var(--muted); font-weight:600; padding:4px 8px; border-bottom:1px solid var(--line); }
+  td { padding:8px; border-bottom:1px solid #eef1f5; vertical-align:middle; }
+  tr.dim td { color:#8a93a3; }
+  .meter { position:relative; height:12px; background:#eef1f6; border-radius:6px; min-width:100px; }
+  .meter .fill { position:absolute; top:0; bottom:0; border-radius:6px; background:var(--accent); }
+  .meter .fill.neg { background:#9aa3b2; } .meter .fill.lead { background:var(--good); }
+  .meter .thr { position:absolute; top:-3px; bottom:-3px; width:2px; background:var(--ink); }
+  .meter .zero { position:absolute; top:0; bottom:0; width:1px; background:#b8c0cd; }
+  .ok { color:var(--good); font-weight:700; } .no { color:var(--bad); font-weight:700; }
+  .tag { display:inline-block; padding:1px 8px; border-radius:99px; font-size:12px; font-weight:600; border:1px solid currentColor; }
+  .steps { margin:0; padding:0; list-style:none; } .steps li { padding:9px 0; border-bottom:1px solid #eef1f5; } .steps li:last-child { border:0; }
+  .steps b { display:block; }
+  .alert { background:#fdecea; border:1px solid #f3b8b2; color:#8c2018; border-radius:10px; padding:10px 14px; margin-bottom:12px; }
+  .alert.info { background:#eef3fd; border-color:#bccdf3; color:#1f3b83; }
+  .mono { font-family:ui-monospace,Menlo,Consolas,monospace; font-size:13px; }
+  footer { text-align:center; color:var(--muted); font-size:13px; padding:0 0 28px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Logistics Incident Reconstruction</h1>
+  <p>When cargo arrives damaged, who is responsible? Pick a case, read the answer, and open any section to see why.</p>
+</header>
+<div id="bar" class="bar" aria-live="polite"></div>
+
+<main>
+  <div class="card">
+    <p class="label">1 · Pick a case</p>
+    <div class="pick"><select id="scenario" aria-label="Choose a case"></select><button id="reset" title="Undo all your edits">Reset case</button></div>
+    <p class="hint" id="scenarioDesc" style="margin:8px 0 0"></p>
+  </div>
+
+  <details class="sec" id="editor">
+    <summary><span class="ttl">✎ Edit this case</span><span class="sum">change the evidence, custody or settings – the answer updates live</span></summary>
+    <div class="body">
+      <h3>Who had the cargo, and when</h3>
+      <div id="custody"></div><button class="small" id="addStage">+ Add a custody stage</button>
+      <h3>Evidence collected</h3>
+      <div id="evidence"></div>
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap"><select id="newType" style="width:auto"></select><button class="small" id="addEv">+ Add evidence</button></div>
+      <h3>Decision settings</h3>
+      <div id="params"></div>
+      <p class="hint" style="margin:6px 0 0">Raise the first setting to be stricter about which evidence counts; lower it to let weaker evidence in.</p>
+      <h3>Advanced</h3>
+      <details class="sub"><summary>Raw JSON – export, or paste your own shipment</summary>
+        <div class="body"><textarea id="json" spellcheck="false"></textarea>
+          <div style="margin-top:8px; display:flex; gap:8px; align-items:center"><button class="small" id="applyJson">Load this JSON</button><span class="hint" id="jsonMsg"></span></div></div>
+      </details>
+    </div>
+  </details>
+
+  <p class="label" style="margin-top:20px">2 · The answer &nbsp;·&nbsp; 3 · Open a section to see why</p>
+  <div id="report"><div class="card hint">Loading…</div></div>
+</main>
+<footer>All data is simulated. A prototype of the Review-1 framework, not a production claims tool.</footer>
+
+<script>
+"use strict";
+const $ = (s, el = document) => el.querySelector(s);
+const h = (tag, attrs = {}, ...kids) => {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === "class") el.className = v;
+    else if (k === "style" && typeof v === "object") Object.assign(el.style, v);
+    else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat()) if (kid !== null && kid !== undefined && kid !== false) el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  return el;
+};
+const nice = s => (s || "").replace(/_/g, " ");
+const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const pad = n => String(n).padStart(2, "0");
+const T = iso => new Date(iso).getTime();
+const hhmm = iso => { const d = new Date(iso); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const full = iso => { const d = new Date(iso); return `${d.getDate()} ${MON[d.getMonth()]} ${hhmm(iso)}`; };
+const mins = m => { m = Math.round(m); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${pad(m % 60)} min`; };
+const isoOf = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:00`;
+
+const TYPES = {
+  checkpoint_good: { label: "Checkpoint: cargo OK",      lane: "Checked OK",      color: "#1f8a4c" },
+  checkpoint_bad:  { label: "Checkpoint: cargo damaged", lane: "Found damaged",   color: "#c8372d" },
+  sensor_anomaly:  { label: "Sensor anomaly",            lane: "Sensor alarm",    color: "#2f6fdb" },
+  photograph:      { label: "Photograph",                lane: "Photo",           color: "#8a5cd0" },
+  inspection_note: { label: "Inspection note",           lane: "Inspector note",  color: "#b97a00" },
+};
+const PAYLOAD_OPTIONS = {
+  sensor_anomaly:  { key: "anomaly_kind", label: "Kind of alarm", options: ["shock", "temperature", "vibration_sustained"], extra: { key: "magnitude", label: "Strength (0–1)" } },
+  photograph:      { key: "condition", label: "Photo shows", options: ["intact", "crushed", "wet", "loose_in_box"] },
+  inspection_note: { key: "finding", label: "Inspector found", options: ["packaging_inadequate", "securing_loose", "none"] },
+};
+const CAUSE_LABEL = { handling_impact: "Handling impact", packaging_failure: "Packaging failure", securing_failure: "Securing failure", temperature_excursion: "Temperature problem" };
+const CONF = { high: ["High confidence", "Strong, consistent evidence"], moderate: ["Moderate confidence", "Reasonable evidence, with caveats"],
+               low: ["Low confidence", "Evidence conflicted or was too thin"], unresolved: ["Can't tell", "The framework abstains rather than guess"] };
+
+const state = { scenarios: [], defaults: null, selected: 0, shipment: null, params: {}, tamperId: null, open: { why: true }, openEv: new Set() };
+
+/* ---------- running the analysis ---------- */
+let timer = null, seq = 0, observer = null;
+function schedule() { clearTimeout(timer); timer = setTimeout(run, 120); $("#json").value = JSON.stringify(state.shipment, null, 2); }
+async function run() {
+  const my = ++seq;
+  try {
+    const res = await fetch("/api/analyze", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ shipment: state.shipment, params: state.params, tamper_item_id: state.tamperId }) });
+    const data = await res.json();
+    if (my !== seq) return;
+    if (!res.ok) return renderError(data.error || "Something went wrong.");
+    renderReport(data);
+  } catch (e) { renderError("Cannot reach the demo server. Is `python app.py` still running?"); }
+}
+function renderError(msg) {
+  $("#bar").classList.remove("show");
+  $("#report").replaceChildren(h("div", { class: "alert" }, h("b", {}, "This case can't be analysed yet: "), msg));
+}
+
+/* ---------- collapsible section helper (remembers open/closed across live updates) ---------- */
+function sec(key, title, summary, body, cls = "") {
+  const el = h("details", { class: "sec" },
+    h("summary", {}, h("span", { class: "ttl" }, title), h("span", { class: "sum " + cls }, summary)),
+    h("div", { class: "body" }, body));
+  if (state.open[key]) el.open = true;
+  el.addEventListener("toggle", () => { state.open[key] = el.open; });
+  return el;
+}
+
+/* ================= EDITOR ================= */
+function slider(label, obj, key, { min = 0, max = 1, step = 0.05, title = "" } = {}) {
+  const val = h("span", {}, Number(obj[key]).toFixed(2));
+  const inp = h("input", { type: "range", min, max, step, value: obj[key] });
+  inp.addEventListener("input", () => { obj[key] = Number(inp.value); val.textContent = obj[key].toFixed(2); schedule(); });
+  return h("div", { class: "slider", title }, h("div", { class: "top" }, h("span", {}, label), val), inp);
+}
+function dtInput(obj, key, cb) {
+  return h("input", { type: "datetime-local", step: 60, value: obj[key].slice(0, 16),
+    oninput: e => { if (e.target.value) { obj[key] = e.target.value + ":00"; if (cb) cb(); schedule(); } } });
+}
+function numInput(obj, key, attrs) {
+  return h("input", { type: "number", ...attrs, value: obj[key], oninput: e => { obj[key] = e.target.value === "" ? 0 : Number(e.target.value); schedule(); } });
+}
+function renderParams() {
+  $("#params").replaceChildren(
+    slider("Minimum trust for evidence to count", state.params, "theta", { title: "θ (theta): evidence scoring below this is ignored" }),
+    slider("Minimum support for a cause to be considered", state.params, "tau", { title: "τ (tau)" }),
+    slider("Lead the top cause needs over the runner-up", state.params, "margin_m", { max: 1, title: "m (margin)" }));
+}
+function renderCustody() {
+  const box = $("#custody"); box.replaceChildren();
+  state.shipment.custody_timeline.forEach((st, i) => box.append(h("div", { class: "row r-cu" },
+    h("div", {}, h("label", {}, "Who"), h("input", { type: "text", value: st.party, oninput: e => { st.party = e.target.value; schedule(); } })),
+    h("div", {}, h("label", {}, "From"), dtInput(st, "start")),
+    h("div", {}, h("label", {}, "To"), dtInput(st, "end")),
+    h("button", { class: "small danger", title: "Remove this stage", onclick: () => { state.shipment.custody_timeline.splice(i, 1); state.tamperId = null; renderCustody(); schedule(); } }, "✕"))));
+}
+function defaultPayload(type) {
+  const p = PAYLOAD_OPTIONS[type]; if (!p) return {};
+  const o = { [p.key]: p.options[0] }; if (p.extra) o[p.extra.key] = 0.8; return o;
+}
+function renderEvidence() {
+  const box = $("#evidence"); box.replaceChildren();
+  state.shipment.evidence.forEach((ev, i) => {
+    const label = () => `${ev.item_id} · ${TYPES[ev.type].label} · ${hhmm(ev.timestamp)}`;
+    const sumSpan = h("span", {}, label()), upd = () => { sumSpan.textContent = label(); };
+    const po = PAYLOAD_OPTIONS[ev.type];
+    const typeSel = h("select", { onchange: e => { ev.type = e.target.value; ev.payload = defaultPayload(ev.type); state.tamperId = null; renderEvidence(); schedule(); } },
+      Object.entries(TYPES).map(([k, v]) => h("option", { value: k, selected: k === ev.type }, v.label)));
+    const det = h("details", { class: "sub" },
+      h("summary", {}, h("b", {}, sumSpan), h("span", { class: "sum" }, ev.source)),
+      h("div", { class: "body" },
+        h("div", { class: "row r3" },
+          h("div", {}, h("label", {}, "ID"), h("input", { type: "text", value: ev.item_id, oninput: e => { ev.item_id = e.target.value; state.tamperId = null; upd(); schedule(); } })),
+          h("div", {}, h("label", {}, "Type"), typeSel),
+          h("div", {}, h("label", {}, "Source"), h("input", { type: "text", value: ev.source, oninput: e => { ev.source = e.target.value; schedule(); } }))),
+        h("div", { class: "row r3" },
+          h("div", {}, h("label", {}, "When"), dtInput(ev, "timestamp", upd)),
+          h("div", {}, h("label", {}, "Clock could be off by (minutes)"), numInput(ev, "clock_error_minutes", { min: 0, step: 1 })),
+          po && h("div", {}, h("label", {}, po.label),
+            h("select", { onchange: e => { ev.payload[po.key] = e.target.value; schedule(); } }, po.options.map(o => h("option", { value: o, selected: ev.payload[po.key] === o }, nice(o)))))),
+        po && po.extra && h("div", { class: "row r3" }, h("div", {}, h("label", {}, po.extra.label), (() => { ev.payload[po.extra.key] ??= 0.8; return numInput(ev.payload, po.extra.key, { min: 0, max: 1, step: 0.05 }); })())),
+        h("p", { class: "hint", style: { margin: "4px 0 6px" } }, "How much can this evidence be trusted?"),
+        h("div", { class: "row r4" },
+          slider("Consistent", ev, "consistency", { title: "Does it agree with itself and the record?" }),
+          slider("Reliable source", ev, "reliability"),
+          slider("Timestamp accurate", ev, "temporal_quality"),
+          slider("Backed by other evidence", ev, "corroboration")),
+        h("button", { class: "small danger", onclick: () => { state.shipment.evidence.splice(i, 1); state.tamperId = null; state.openEv.clear(); renderEvidence(); schedule(); } }, "Remove this evidence")));
+    if (state.openEv.has(i)) det.open = true;
+    det.addEventListener("toggle", () => { det.open ? state.openEv.add(i) : state.openEv.delete(i); });
+    box.append(det);
+  });
+}
+
+/* ================= REPORT ================= */
+function renderReport(d) {
+  const root = $("#report"); root.replaceChildren();
+  updateBar(d);
+  if (observer) observer.disconnect();
+  if (d.status === "no_interval") {
+    const card = h("div", { class: "card verdict unresolved" }, h("span", { class: "badge unresolved" }, "Can't analyse"),
+      h("div", { class: "headline" }, d.headline), h("p", { class: "hint", style: { margin: 0 } }, "Tip: add one 'cargo OK' and one 'cargo damaged' checkpoint, or lower the minimum trust setting."));
+    root.append(card, timelineSection(d, null), evidenceSection(d));
+    watch(card); return;
+  }
+  const a = d.assessment, L = d.localization, used = d.evidence.filter(e => e.credible).length;
+  const verdict = h("div", { class: "card verdict " + a.confidence },
+    h("span", { class: "badge " + a.confidence }, CONF[a.confidence][0]), " ", h("span", { class: "hint" }, CONF[a.confidence][1]),
+    h("div", { class: "headline" }, d.headline),
+    h("div", { class: "facts" },
+      fact("When", `${hhmm(L.ir[0])} – ${hhmm(L.ir[1])}`, `${full(L.ir[0])} · ${mins(L.width_min)} window`),
+      fact("What caused it", a.cause ? nice(a.cause) : "can't tell"),
+      fact("Who had the cargo", a.party || (d.custody.crosses_handover ? "a handover – can't tell" : "can't tell")),
+      fact("Evidence trusted", `${used} of ${d.evidence.length}`)));
+  const lead = d.causes.leading;
+  const causeSum = lead ? `${CAUSE_LABEL[lead]} leads` : d.causes.outcome === "unresolved_competing_causes" ? "causes too close to call" : "no cause has enough support";
+  const dropped = d.evidence.length - used;
+  const I = d.integrity;
+  root.append(verdict, groundTruthSection(d),
+    sec("why", "Why this answer", "6 steps, in plain words", h("ol", { class: "steps" }, d.steps.map(s => h("li", {}, h("b", {}, s.title), s.text)))),
+    timelineSection(d, L),
+    evidenceSection(d, `${used} of ${d.evidence.length} trusted` + (dropped ? ` · ${dropped} set aside` : "")),
+    sec("causes", "Possible causes", causeSum, causesBody(d)),
+    sec("tamper", "Tamper check", I.tamper ? `⚠ record ${I.tamper.item_id} was modified` : "all records intact", integrityBody(d), I.tamper ? "no" : "ok"));
+  watch(verdict);
+}
+function fact(k, v, sub) { return h("div", { class: "fact" }, h("div", { class: "k" }, k), h("div", { class: "v" }, v), sub && h("div", { class: "k" }, sub)); }
+function updateBar(d) {
+  const bar = $("#bar"); bar.replaceChildren();
+  if (d.status === "no_interval") { bar.append(h("span", { class: "badge unresolved" }, "Can't analyse"), h("span", { class: "bt" }, d.headline)); return; }
+  const a = d.assessment;
+  bar.append(h("span", { class: "badge " + a.confidence }, CONF[a.confidence][0]), h("span", { class: "bt" }, d.headline),
+    d.integrity.tamper && h("span", { class: "tag no" }, "Tampering detected"));
+}
+function watch(el) {   // show the floating summary bar only when the main answer has scrolled out of view
+  if (!("IntersectionObserver" in window)) return;
+  observer = new IntersectionObserver(([e]) => $("#bar").classList.toggle("show", !e.isIntersecting));
+  observer.observe(el);
+}
+
+/* ---- ground truth ---- */
+function groundTruthSection(d) {
+  const g = d.ground_truth; if (!g) return null;
+  const mark = v => v === null || v === undefined ? "–" : h("span", { class: v ? "ok" : "no" }, v ? "✓" : "✗");
+  let text, cls = "";
+  if (g.expect_abstain) { g.abstained ? (text = "✓ Correct: nothing provable here, and it didn't guess", cls = "ok") : (text = "✗ It blamed someone although nothing can be proven", cls = "no"); }
+  else if (g.false_attribution || g.cause_correct === false) { text = "✗ It named a wrong cause or party"; cls = "no"; }
+  else if (g.abstained) { text = "It declined to answer – no false blame, but the true answer wasn't found"; }
+  else if (g.cause_correct && g.party_correct) { text = "✓ Time, cause and party all match"; cls = "ok"; }
+  else if (g.cause_correct) { text = "✓ Cause correct; no party named because the window spans a handover (no false blame)"; cls = "ok"; }
+  else text = "Partial match – open to compare";
+  const body = h("div", {},
+    h("table", {}, h("tr", {}, h("th", {}, ""), h("th", {}, "Known truth"), h("th", {}, "Framework said"), h("th", {}, "Match")),
+      h("tr", {}, h("td", {}, "Damage time"), h("td", {}, g.damage_time ? hhmm(g.damage_time) : "none / unknowable"), h("td", {}, `${hhmm(d.localization.ir[0])}–${hhmm(d.localization.ir[1])}`), h("td", {}, mark(g.interval_contains_truth))),
+      h("tr", {}, h("td", {}, "Cause"), h("td", {}, g.cause ? nice(g.cause) : "none provable"), h("td", {}, d.assessment.cause ? nice(d.assessment.cause) : "abstained"), h("td", {}, mark(g.cause_correct))),
+      h("tr", {}, h("td", {}, "Who had the cargo"), h("td", {}, g.custody_party || "none provable"), h("td", {}, d.assessment.party || "abstained"), h("td", {}, mark(g.party_correct)))),
+    h("p", { class: "hint", style: { margin: "10px 0 0" } }, "These cases are simulated, so the true answer is known. The framework is never shown it."));
+  return sec("truth", "Was it right?", text, body, cls);
+}
+
+/* ---- timeline ---- */
+function timelineSection(d, L) {
+  const stages = d.custody.timeline || d.custody, evs = d.evidence;
+  const lo = Math.min(...stages.map(s => T(s.start)), ...evs.map(e => T(e.timestamp)));
+  const hi = Math.max(...stages.map(s => T(s.end)), ...evs.map(e => T(e.timestamp)));
+  const body = h("div", {}, h("p", { class: "hint", style: { margin: "0 0 6px" } }, "The whole journey"), drawTimeline(stages, evs, L, d, lo, hi));
+  if (L) {
+    const span = Math.max(T(L.i0[1]) - T(L.i0[0]), 20 * 60000), p = span * 0.15;
+    body.append(h("p", { class: "hint", style: { margin: "16px 0 6px" } }, "Zoomed in on the damage window"), drawTimeline(stages, evs, L, d, T(L.i0[0]) - p, T(L.i0[1]) + p));
+  }
+  body.append(h("p", { class: "legend" },
+    L ? "Red = where the framework places the damage. Yellow = the wider gap between the last “cargo OK” and the first “damaged” check (hidden behind the red when the framework couldn't narrow it further). " : "",
+    "Faded dashed dots = evidence that wasn't trusted. Hover a dot for details."));
+  return sec("timeline", "Timeline", L ? `damage window ${hhmm(L.ir[0])}–${hhmm(L.ir[1])}` : "evidence on the journey", body);
+}
+function drawTimeline(stages, evs, L, d, lo, hi) {
+  const span = hi - lo || 1, pct = t => ((t - lo) / span) * 100, clamp = v => Math.max(0, Math.min(100, v));
+  const wrap = h("div"), cand = new Set((d.custody.candidates || []).map(c => c.party + c.start));
+  wrap.append(h("div", { class: "lane" }, h("div", { class: "name" }, "Who had it"),
+    h("div", { class: "track", style: { height: "26px" } }, stages.map((s, i) => {
+      const a = clamp(pct(T(s.start))), b = clamp(pct(T(s.end))); if (b <= a) return null;
+      return h("div", { class: "seg" + (i % 2 ? " odd" : "") + (cand.has(s.party + s.start) ? " hit" : ""), style: { left: a + "%", width: (b - a) + "%" }, title: `${s.party}: ${hhmm(s.start)}–${hhmm(s.end)}` }, s.party);
+    }))));
+  if (L) wrap.append(h("div", { class: "lane" }, h("div", { class: "name" }, "Damage window"),
+    h("div", { class: "track" }, band("i0", L.i0, pct, clamp), band("ir", L.ir, pct, clamp))));
+  for (const [type, meta] of Object.entries(TYPES)) {
+    const items = evs.filter(e => e.type === type); if (!items.length) continue;
+    wrap.append(h("div", { class: "lane" }, h("div", { class: "name" }, meta.lane),
+      h("div", { class: "track" }, items.map(e => {
+        const p = pct(T(e.timestamp)); if (p < -1 || p > 101) return null;
+        return h("div", { class: "mark" + (e.credible ? "" : " no"), style: { left: clamp(p) + "%", background: meta.color },
+          title: `${e.id} · ${meta.label} · ${e.source}\n${full(e.timestamp)} (±${e.clock_error_minutes} min)\ntrust score ${e.Q.toFixed(2)} – ${e.credible ? "used" : "set aside"}` });
+      }))));
+  }
+  wrap.append(h("div", { class: "axis" }, h("div"), h("div", { class: "ticks" },
+    [0, .25, .5, .75, 1].map(f => { const x = new Date(lo + f * span); return h("span", {}, `${pad(x.getHours())}:${pad(x.getMinutes())}`); }))));
+  return wrap;
+}
+function band(cls, [s, e], pct, clamp) {
+  const a = clamp(pct(T(s))), b = clamp(pct(T(e)));
+  return h("div", { class: "band " + cls, style: { left: a + "%", width: Math.max(b - a, 0) + "%" }, title: `${cls === "ir" ? "Refined" : "Wider"} window ${hhmm(s)}–${hhmm(e)}` });
+}
+
+/* ---- evidence trust ---- */
+function evidenceSection(d, summary) {
+  const theta = d.params.theta;
+  const detail = e => { const bits = Object.entries(e.payload || {}).map(([k, v]) => `${nice(k)}: ${nice(String(v))}`); return bits.length ? h("div", { class: "hint" }, bits.join(" · ")) : null; };
+  const body = h("div", {},
+    h("table", {}, h("tr", {}, ["ID", "What", "Source", "Trust score", "Used?"].map(t => h("th", {}, t))),
+      d.evidence.map(e => h("tr", { class: e.credible ? "" : "dim" },
+        h("td", { class: "mono" }, e.id), h("td", {}, TYPES[e.type].label, detail(e)), h("td", {}, e.source),
+        h("td", {}, h("div", { style: { display: "flex", gap: "8px", alignItems: "center" } },
+          h("div", { class: "meter", style: { flex: "1" } },
+            h("div", { class: "fill", style: { left: 0, width: (e.Q * 100) + "%", background: e.credible ? "var(--accent)" : "#b9c0cc" } }),
+            h("div", { class: "thr", style: { left: (theta * 100) + "%" }, title: "minimum trust needed" })), h("span", { class: "mono" }, e.Q.toFixed(2)))),
+        h("td", {}, e.credible ? h("span", { class: "ok" }, "✓ yes") : h("span", { class: "no" }, "✗ ignored"))))),
+    h("p", { class: "hint", style: { margin: "10px 0 0" } }, "Each score blends four ratings: consistent, reliable source, accurate timestamp, backed by other evidence. Evidence that falls short of the black line is ignored in every later step."));
+  const used = d.evidence.filter(e => e.credible).length;
+  return sec("evidence", "Which evidence was trusted", summary || `${used} of ${d.evidence.length} trusted`, body);
+}
+
+/* ---- causes ---- */
+function causesBody(d) {
+  const C = d.causes, tau = d.params.tau, pos = v => ((v + 1) / 2) * 100;
+  const rows = C.all.map(c => {
+    const v = C.scores[c], has = v !== undefined, lead = C.leading === c;
+    return h("tr", {}, h("td", {}, CAUSE_LABEL[c] || nice(c), lead && h("span", { class: "tag ok", style: { marginLeft: "8px" } }, "leading")),
+      h("td", { style: { width: "52%" } }, has ? h("div", { class: "meter" }, h("div", { class: "zero", style: { left: "50%" } }),
+        h("div", { class: "fill " + (v < 0 ? "neg " : "") + (lead ? "lead" : ""), style: { left: pos(Math.min(0, v)) + "%", width: (Math.abs(v) / 2 * 100) + "%" } }),
+        h("div", { class: "thr", style: { left: pos(tau) + "%" }, title: "minimum support needed" })) : h("span", { class: "hint" }, "no evidence bears on this")),
+      h("td", { class: "mono" }, has ? v.toFixed(2) : "–"));
+  });
+  const outcome = { leading_cause: "One cause is clearly ahead.", unresolved_competing_causes: "Several causes are too close – the framework refuses to pick one.", insufficient_evidence: "No cause has enough evidence behind it." }[C.outcome];
+  return h("div", {}, h("table", {}, h("tr", {}, h("th", {}, "Cause"), h("th", {}, "Support from the evidence (−1 to +1)"), h("th", {}, "Score")), rows),
+    h("p", { class: "hint", style: { margin: "10px 0 0" } }, outcome + " A cause must pass the black line to count."));
+}
+
+/* ---- integrity ---- */
+function integrityBody(d) {
+  const I = d.integrity;
+  const sel = h("select", { style: { width: "auto" }, id: "tamperSel" }, I.records.map(r => h("option", { value: r.record_id, selected: r.record_id === state.tamperId }, r.record_id)));
+  return h("div", {},
+    I.tamper ? h("div", { class: "alert" }, h("b", {}, "Tampering detected. "), `Record ${I.tamper.item_id} was changed after collection (${I.tamper.change}). Its fingerprint no longer matches the one saved when it was collected.`)
+             : h("div", { class: "alert info" }, "Every record got a digital fingerprint (SHA-256) the moment it was collected. All fingerprints still match."),
+    h("table", {}, h("tr", {}, h("th", {}, "Record"), h("th", {}, "Fingerprint (first 16 characters)"), h("th", {}, "Unchanged?")),
+      I.records.map(r => h("tr", {}, h("td", { class: "mono" }, r.record_id), h("td", { class: "mono" }, r.hash.slice(0, 16) + "…"),
+        h("td", {}, r.ok ? h("span", { class: "ok" }, "✓ intact") : h("span", { class: "no" }, "✗ MODIFIED"))))),
+    h("p", { style: { margin: "10px 0 0" } }, "The log that holds the fingerprints is itself intact: ", h("b", { class: I.chain_ok ? "ok" : "no" }, I.chain_ok ? "yes" : "NO")),
+    h("div", { style: { display: "flex", gap: "8px", alignItems: "center", marginTop: "12px", flexWrap: "wrap" } },
+      h("span", { class: "hint" }, "Try it: secretly edit a record →"), sel,
+      h("button", { class: "small", onclick: () => { state.tamperId = $("#tamperSel").value; state.open.tamper = true; run(); } }, "Tamper with it"),
+      state.tamperId && h("button", { class: "small", onclick: () => { state.tamperId = null; run(); } }, "Undo")),
+    h("p", { class: "hint", style: { margin: "8px 0 0" } }, "Checking that a record is unchanged is separate from judging whether it is believable."));
+}
+
+/* ================= loading & wiring ================= */
+function blankShipment() {
+  const ev = (id, type, ts, src) => ({ item_id: id, type, timestamp: ts, source: src, clock_error_minutes: 0, consistency: 1, reliability: 0.9, temporal_quality: 1, corroboration: 0.6, payload: {} });
+  return { shipment_id: "CUSTOM", scenario_name: "custom", description: "A blank case: add your own evidence and custody stages.",
+    custody_timeline: [{ party: "carrier_A", start: "2026-11-01T08:00:00", end: "2026-11-01T14:00:00" }, { party: "carrier_B", start: "2026-11-01T14:00:00", end: "2026-11-01T20:00:00" }],
+    evidence: [ev("e1", "checkpoint_good", "2026-11-01T09:00:00", "depot_inspector"), ev("e2", "checkpoint_bad", "2026-11-01T19:00:00", "receiver_inspector")],
+    ground_truth: { damage_time: null, cause: null, custody_party: null } };
+}
+function loadShipment(sh) {
+  state.shipment = JSON.parse(JSON.stringify(sh)); state.tamperId = null; state.openEv.clear();
+  $("#scenarioDesc").textContent = sh.description || "";
+  renderCustody(); renderEvidence(); schedule();
+}
+function currentBase() { return state.selected === "custom" ? blankShipment() : state.scenarios[state.selected].shipment; }
+async function init() {
+  const data = await (await fetch("/api/scenarios")).json();
+  state.scenarios = data.scenarios; state.defaults = data.defaults;
+  const sel = $("#scenario");
+  data.scenarios.forEach((s, i) => sel.append(h("option", { value: i }, `${s.id} · ${nice(s.name)}`)));
+  sel.append(h("option", { value: "custom" }, "✎ Custom (start from a blank case)"));
+  const choose = v => { state.selected = v === "custom" ? "custom" : Number(v); state.params = { ...state.defaults }; renderParams(); loadShipment(currentBase()); };
+  sel.addEventListener("change", () => choose(sel.value));
+  $("#reset").onclick = () => choose(sel.value);
+  Object.entries(TYPES).forEach(([k, v]) => $("#newType").append(h("option", { value: k }, v.label)));
+  $("#addEv").onclick = () => {
+    const sh = state.shipment, type = $("#newType").value;
+    const mid = new Date((T(sh.custody_timeline[0].start) + T(sh.custody_timeline.at(-1).end)) / 2);
+    let n = sh.evidence.length + 1; while (sh.evidence.some(e => e.item_id === "e" + n)) n++;
+    sh.evidence.push({ item_id: "e" + n, type, timestamp: isoOf(mid), source: "new_source", clock_error_minutes: 0, consistency: 0.9, reliability: 0.9, temporal_quality: 0.9, corroboration: 0.5, payload: defaultPayload(type) });
+    state.tamperId = null; state.openEv = new Set([sh.evidence.length - 1]); renderEvidence(); schedule();
+  };
+  $("#addStage").onclick = () => {
+    const tl = state.shipment.custody_timeline, last = tl.at(-1);
+    tl.push({ party: "new_party", start: last.end, end: isoOf(new Date(T(last.end) + 4 * 3600000)) }); renderCustody(); schedule();
+  };
+  $("#applyJson").onclick = () => { try { loadShipment(JSON.parse($("#json").value)); $("#jsonMsg").textContent = "Loaded."; } catch (e) { $("#jsonMsg").textContent = "Invalid JSON: " + e.message; } };
+  const q = new URLSearchParams(location.search), k = Number(q.get("scenario")) - 1;
+  const start = k >= 0 && k < data.scenarios.length ? k : 0;
+  sel.value = String(start); choose(String(start));
+  if (q.get("tamper")) { state.tamperId = q.get("tamper"); state.open.tamper = true; }
+  if (q.get("open")) q.get("open").split(",").forEach(x => { if (x === "editor") $("#editor").open = true; else state.open[x] = true; });
+}
+init().catch(e => renderError("Could not load the cases from the server: " + e.message));
+</script>
+</body>
+</html>
